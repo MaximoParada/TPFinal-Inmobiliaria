@@ -19,7 +19,7 @@ Esta aplicación web centraliza la oferta inmobiliaria y automatiza la interacci
 - Integra un turnero interactivo asociado a cada propiedad para visualizar disponibilidad real y agendar visitas sin conflictos de horarios.
 
 ## Funcionalidades Implementadas:
-- **Gestión de Propiedades (ABM / CRUD):** Alta, consulta, modificación y baja de inmuebles (departamentos, casas, etc.), incluyendo carga de imágenes, características y estado (*disponible, reservado, alquilado/vendido*).
+- **Gestión de Propiedades (ABM / CRUD):** Alta, consulta, modificación y baja de inmuebles (departamentos, casas, etc.), incluyendo carga de imágenes, características.
 - **Buscador Dinámico de Propiedades:** Filtrado de inmuebles por tipo de operación (*compra/alquiler*), tipo de propiedad, ubicación, cantidad de ambientes y rango de precios.
 - **Chatbot Asistente:** Interfaz conversacional integrada que guía al usuario hacia la búsqueda de inmuebles, tasaciones o reserva de turnos consultando datos reales de la aplicación.
 - **Gestión de Tasaciones:** Formulario validado para que los usuarios soliciten la tasación de un inmueble y puedan consultar su estado, mientras que los administradores gestionan y responden dichas solicitudes.
