@@ -38,4 +38,9 @@ class User extends Authenticatable
     {
         return $this->rol === 'admin';
     }
+
+    public function mensajesChat()
+    {
+        return $this->hasMany(MensajeChat::class, 'user_id');
+    }
 }

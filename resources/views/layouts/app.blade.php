@@ -36,7 +36,11 @@
         @include('componentes.modales-auth')
 
         <!-- Ventana del chatbot -->
-        <div id="ventanaChatbot" class="ventana-bot shadow-lg d-none">
+        <div id="ventanaChatbot"
+            class="ventana-bot shadow-lg d-none"
+            data-logueado="{{ auth()->check() ? '1' : '0' }}"
+            data-admin="{{ (auth()->check() && auth()->user()->rol === 'admin') ? '1' : '0' }}">
+
             <!-- Encabezado del chat -->
             <div class="ventana-bot-header d-flex align-items-center justify-content-between px-3 py-2">
                 <div class="d-flex align-items-center gap-2">
@@ -61,7 +65,8 @@
         <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
         <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js"></script>
 
-        <!-- Script principal propio -->
+
+
         <script src="{{ asset('js/app.js') }}"></script>
 
         @if(session('abrir_login'))

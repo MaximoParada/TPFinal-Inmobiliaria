@@ -1169,8 +1169,14 @@ function renderizarTarjetasDesdeJson(propiedades) {
 //-------------------------------------CHATBOT CON BOTUI------------------------------------//
 
 const botui = document.getElementById('lonco-botui') ? new BotUI('lonco-botui') : null;
+const ventanaBotEl = document.getElementById('ventanaChatbot');
+window.usuarioLogueado = ventanaBotEl && ventanaBotEl.dataset.logueado === '1';
+window.esAdmin = ventanaBotEl && ventanaBotEl.dataset.admin === '1';
+
 let yaSaludo = false;
 let idBusquedaActual = 0;
+let relojChatAgente = null;
+let ultimoIdMensajeAgente = 0;
 
 function toggleChatbot() {
   const ventana = document.getElementById('ventanaChatbot');
@@ -1211,6 +1217,7 @@ async function iniciarConversacion() {
 
 async function mostrarMenu(pregunta) {
   if (!botui) return;
+  detenerChatAgente();
   limpiarExtrasInput();
 
   await botui.message.add({
@@ -1219,8 +1226,15 @@ async function mostrarMenu(pregunta) {
     content: pregunta
   });
 
-  const opcion = await botui.action.button({
-    action: [
+  const botonesMenu = [];
+
+  if (window.esAdmin) {
+    botonesMenu.push(
+      { text: 'Responder clientes (Agente)', value: 'modo_agente' },
+      { text: 'Salir del chat', value: 'salir' }
+    );
+  } else {
+    botonesMenu.push(
       { text: 'Quiero alquilar', value: 'alquiler_pasos' },
       { text: 'Requisitos alquiler', value: 'alquiler_requisitos' },
       { text: 'Quiero comprar', value: 'compra_pasos' },
@@ -1228,8 +1242,13 @@ async function mostrarMenu(pregunta) {
       { text: 'Horarios y teléfono', value: 'contacto_info' },
       { text: 'Agendar visita', value: 'agendar_visita' },
       { text: 'Otra pregunta', value: 'otra_pregunta' },
+      { text: 'Hablar con un agente', value: 'hablar_agente' },
       { text: 'Salir del chat', value: 'salir' }
-    ]
+    );
+  }
+
+  const opcion = await botui.action.button({
+    action: botonesMenu
   });
 
   if (opcion.value === 'salir') {
@@ -1238,6 +1257,10 @@ async function mostrarMenu(pregunta) {
     flujoOtraPregunta();
   } else if (opcion.value === 'agendar_visita') {
     flujoVisita();
+  } else if (opcion.value === 'hablar_agente') {
+    iniciarChatConAgente();
+  } else if (opcion.value === 'modo_agente') {
+    iniciarModoAgenteAdmin();
   } else {
     verRespuesta(opcion.value);
   }
@@ -1245,6 +1268,7 @@ async function mostrarMenu(pregunta) {
 
 function salirDelChat() {
   idBusquedaActual++;
+  detenerChatAgente();
   limpiarExtrasInput();
   document.getElementById('ventanaChatbot').classList.add('d-none');
   if (botui) botui.message.removeAll();
@@ -1461,4 +1485,158 @@ function calcularValorM2Referencia(zona, tipo, operacion) {
   if ((operacion || '').toLowerCase().includes('alquil')) baseM2 = Math.round(baseM2 * 0.0045);
 
   return baseM2;
+}
+
+//-------------------------------------CHAT CON AGENTE------------------------------------//
+
+function detenerChatAgente() {
+  if (relojChatAgente) {
+    clearInterval(relojChatAgente);
+    relojChatAgente = null;
+  }
+  ultimoIdMensajeAgente = 0;
+}
+
+async function revisarMensajesNuevos(clienteId = null) {
+  if (!botui) return;
+  const url = clienteId
+    ? '/chatbot/agente/mensajes/' + clienteId
+    : '/chatbot/agente/mensajes';
+
+  const respuesta = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  const datos = await respuesta.json();
+  if (!datos.ok) return;
+
+  for (let i = 0; i < datos.mensajes.length; i++) {
+    const msg = datos.mensajes[i];
+    if (msg.id > ultimoIdMensajeAgente) {
+      ultimoIdMensajeAgente = msg.id;
+
+      const soyYo = (window.esAdmin && msg.emisor === 'agente') ||
+                    (!window.esAdmin && msg.emisor === 'cliente');
+
+      if (!soyYo) {
+        const quien = msg.emisor === 'agente' ? 'Agente' : 'Cliente';
+        await botui.message.add({ content: quien + ': ' + msg.mensaje });
+      }
+    }
+  }
+}
+
+async function esperarEscrituraAgente(clienteId = null) {
+  if (!botui) return;
+  let salio = false;
+  limpiarExtrasInput();
+
+  const promesaTexto = botui.action.text({
+    action: { placeholder: 'Escribí tu mensaje...' }
+  });
+
+  const intervalo = setInterval(function () {
+    const inputBot = document.querySelector('.botui-actions-text-input');
+    const contenedorAcciones = document.querySelector('.botui-actions-container');
+    if (!inputBot || !contenedorAcciones) return;
+
+    clearInterval(intervalo);
+    limpiarExtrasInput();
+    inputBot.focus();
+
+    const cajaVolver = document.createElement('div');
+    cajaVolver.className = 'contenedor-volver-chat';
+    const btnVolver = document.createElement('button');
+    btnVolver.type = 'button';
+    btnVolver.className = 'btn-volver-chat';
+    btnVolver.textContent = '← Volver al menú';
+
+    btnVolver.onclick = async function () {
+      salio = true;
+      detenerChatAgente();
+      limpiarExtrasInput();
+      botui.action.hide();
+      await botui.message.add({ human: true, content: 'Volver al menú' });
+      mostrarMenu('¿En qué te puedo ayudar?');
+    };
+
+    cajaVolver.appendChild(btnVolver);
+    contenedorAcciones.appendChild(cajaVolver);
+  }, 50);
+
+  const entrada = await promesaTexto;
+  if (salio) return;
+
+  limpiarExtrasInput();
+  const texto = (entrada.value || '').trim();
+
+  if (texto) {
+    const datos = await enviarPost('/chatbot/agente/enviar', {
+      mensaje: texto,
+      cliente_id: clienteId
+    });
+    if (datos.ok) {
+      ultimoIdMensajeAgente = Math.max(ultimoIdMensajeAgente, datos.mensaje.id);
+    }
+  }
+
+  esperarEscrituraAgente(clienteId);
+}
+
+async function iniciarChatConAgente() {
+  if (!botui) return;
+  detenerChatAgente();
+
+if (!window.usuarioLogueado) {
+    await botui.message.add({
+      type: 'html',
+      delay: 300,
+      content:
+        'Para hablar con un agente primero iniciá sesión en tu cuenta.<br><br>' +
+        '<a href="#" onclick="event.preventDefault(); abrirModalAuth(\'login\');" class="btn-bot-turnero-link">Iniciar sesión →</a>'
+    });
+    return mostrarMenu('¿En qué te puedo ayudar?');
+  }
+
+  await botui.message.add({
+    delay: 300,
+    content: 'Conectado con un asesor de LoncoProp. Escribí tu consulta abajo:'
+  });
+
+  await revisarMensajesNuevos();
+  relojChatAgente = setInterval(function () {
+    revisarMensajesNuevos();
+  }, 3000);
+
+  esperarEscrituraAgente();
+}
+
+async function iniciarModoAgenteAdmin() {
+  if (!botui) return;
+  detenerChatAgente();
+
+  const respuesta = await fetch('/chatbot/agente/clientes', {
+    headers: { 'Accept': 'application/json' }
+  });
+  const datos = await respuesta.json();
+
+  if (!datos.ok || datos.clientes.length === 0) {
+    await botui.message.add({
+      delay: 300,
+      content: 'No hay consultas de clientes todavía.'
+    });
+    return mostrarMenu('¿En qué te puedo ayudar?');
+  }
+
+  const botones = datos.clientes.map(function (c) {
+    return { text: c.name + ' (' + c.email + ')', value: c.id };
+  });
+
+  await botui.message.add({ delay: 300, content: 'Elegí un cliente para responder:' });
+  const elegida = await botui.action.button({ action: botones });
+  const clienteId = elegida.value;
+
+  await revisarMensajesNuevos(clienteId);
+  relojChatAgente = setInterval(function () {
+    revisarMensajesNuevos(clienteId);
+  }, 3000);
+
+  esperarEscrituraAgente(clienteId);
 }

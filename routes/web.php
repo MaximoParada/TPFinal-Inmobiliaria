@@ -46,3 +46,10 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::put('/propiedades/{propiedad}', [PropiedadController::class, 'update'])->name('propiedades.update');
     Route::delete('/propiedades/{propiedad}', [PropiedadController::class, 'destroy'])->name('propiedades.destroy');
 });
+
+//rutas para la opcion hablar con agente en el chatbot
+Route::middleware('auth')->group(function () {
+    Route::get('/chatbot/agente/mensajes/{clienteId?}', [ChatbotController::class, 'obtenerMensajesAgente']);
+    Route::post('/chatbot/agente/enviar', [ChatbotController::class, 'enviarMensajeAgente']);
+    Route::get('/chatbot/agente/clientes', [ChatbotController::class, 'listarClientesChat'])->middleware('role:admin');
+});
