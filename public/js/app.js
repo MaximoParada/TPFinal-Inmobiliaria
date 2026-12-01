@@ -1268,7 +1268,7 @@ async function mostrarMenu(pregunta) {
 
 function salirDelChat() {
   idBusquedaActual++;
-  detenerChatAgente();
+  finalizarConversacionAgente();
   limpiarExtrasInput();
   document.getElementById('ventanaChatbot').classList.add('d-none');
   if (botui) botui.message.removeAll();
@@ -1486,10 +1486,13 @@ function calcularValorM2Referencia(zona, tipo, operacion) {
 
   return baseM2;
 }
-
 //-------------------------------------CHAT CON AGENTE------------------------------------//
 
+let chatAgenteActivo = false;
+let clienteIdChatActual = null;
+
 function detenerChatAgente() {
+  chatAgenteActivo = false;
   if (relojChatAgente) {
     clearInterval(relojChatAgente);
     relojChatAgente = null;
@@ -1497,15 +1500,29 @@ function detenerChatAgente() {
   ultimoIdMensajeAgente = 0;
 }
 
+function finalizarConversacionAgente() {
+  const estabaActivo = chatAgenteActivo;
+  const clienteId = clienteIdChatActual;
+
+  detenerChatAgente();
+  clienteIdChatActual = null;
+
+  if (estabaActivo && window.usuarioLogueado) {
+    enviarPost('/chatbot/agente/finalizar', { cliente_id: clienteId });
+  }
+}
+
 async function revisarMensajesNuevos(clienteId = null) {
-  if (!botui) return;
+  if (!botui || !chatAgenteActivo) return;
+
   const url = clienteId
     ? '/chatbot/agente/mensajes/' + clienteId
     : '/chatbot/agente/mensajes';
 
   const respuesta = await fetch(url, { headers: { 'Accept': 'application/json' } });
   const datos = await respuesta.json();
-  if (!datos.ok) return;
+
+  if (!datos.ok || !chatAgenteActivo) return;
 
   for (let i = 0; i < datos.mensajes.length; i++) {
     const msg = datos.mensajes[i];
@@ -1524,7 +1541,7 @@ async function revisarMensajesNuevos(clienteId = null) {
 }
 
 async function esperarEscrituraAgente(clienteId = null) {
-  if (!botui) return;
+  if (!botui || !chatAgenteActivo) return;
   let salio = false;
   limpiarExtrasInput();
 
@@ -1550,7 +1567,7 @@ async function esperarEscrituraAgente(clienteId = null) {
 
     btnVolver.onclick = async function () {
       salio = true;
-      detenerChatAgente();
+      finalizarConversacionAgente();
       limpiarExtrasInput();
       botui.action.hide();
       await botui.message.add({ human: true, content: 'Volver al menú' });
@@ -1562,7 +1579,7 @@ async function esperarEscrituraAgente(clienteId = null) {
   }, 50);
 
   const entrada = await promesaTexto;
-  if (salio) return;
+  if (salio || !chatAgenteActivo) return;
 
   limpiarExtrasInput();
   const texto = (entrada.value || '').trim();
@@ -1584,7 +1601,7 @@ async function iniciarChatConAgente() {
   if (!botui) return;
   detenerChatAgente();
 
-if (!window.usuarioLogueado) {
+  if (!window.usuarioLogueado) {
     await botui.message.add({
       type: 'html',
       delay: 300,
@@ -1595,12 +1612,20 @@ if (!window.usuarioLogueado) {
     return mostrarMenu('¿En qué te puedo ayudar?');
   }
 
+  chatAgenteActivo = true;
+  clienteIdChatActual = null;
+
+  // Limpia en la base de datos cualquier mensaje viejo de una sesión anterior
+  await enviarPost('/chatbot/agente/finalizar', {});
+
   await botui.message.add({
+    type: 'html',
     delay: 300,
-    content: 'Conectado con un asesor de LoncoProp. Escribí tu consulta abajo:'
+    content:
+      'Conectado con un asesor de LoncoProp. Escribí tu consulta abajo.<br><br>' +
+      '<small><em>Aviso: si salís del chat o volvés al menú, la conversación finalizará y deberás iniciar una nueva.</em></small>'
   });
 
-  await revisarMensajesNuevos();
   relojChatAgente = setInterval(function () {
     revisarMensajesNuevos();
   }, 3000);
@@ -1633,6 +1658,17 @@ async function iniciarModoAgenteAdmin() {
   const elegida = await botui.action.button({ action: botones });
   const clienteId = elegida.value;
 
+  chatAgenteActivo = true;
+  clienteIdChatActual = clienteId;
+
+  await botui.message.add({
+    type: 'html',
+    delay: 300,
+    content:
+      'Conectado con el cliente.<br><br>' +
+      '<small><em>Aviso: si salís del chat o volvés al menú, la conversación finalizará y se borrará el historial.</em></small>'
+  });
+
   await revisarMensajesNuevos(clienteId);
   relojChatAgente = setInterval(function () {
     revisarMensajesNuevos(clienteId);
@@ -1640,3 +1676,9 @@ async function iniciarModoAgenteAdmin() {
 
   esperarEscrituraAgente(clienteId);
 }
+
+window.addEventListener('beforeunload', function () {
+  if (chatAgenteActivo && window.usuarioLogueado) {
+    finalizarConversacionAgente();
+  }
+});

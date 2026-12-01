@@ -223,4 +223,17 @@ class ChatbotController extends Controller
             'clientes' => $clientes,
         ]);
     }
+
+    // Borrar los mensajes de la conversación al finalizar o volver al menú
+    public function finalizarChatAgente(Request $request)
+    {
+        $user = Auth::user();
+        $idObjetivo = ($user->rol === 'admin' && $request->cliente_id)
+            ? $request->cliente_id
+            : $user->id;
+
+        MensajeChat::where('user_id', $idObjetivo)->delete();
+
+        return response()->json(['ok' => true]);
+    }
 }

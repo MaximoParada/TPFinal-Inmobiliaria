@@ -52,4 +52,5 @@ Route::middleware('auth')->group(function () {
     Route::get('/chatbot/agente/mensajes/{clienteId?}', [ChatbotController::class, 'obtenerMensajesAgente']);
     Route::post('/chatbot/agente/enviar', [ChatbotController::class, 'enviarMensajeAgente']);
     Route::get('/chatbot/agente/clientes', [ChatbotController::class, 'listarClientesChat'])->middleware('role:admin');
+    Route::post('/chatbot/agente/finalizar', [ChatbotController::class, 'finalizarChatAgente']);
 });
