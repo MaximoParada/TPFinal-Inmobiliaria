@@ -36,16 +36,51 @@ class ChatbotController extends Controller
     // Buscar coincidencias cuando el usuario escribe en el teclado de BotUI
     public function buscarPorPalabra(Request $request)
     {
-        $texto = strtolower(trim($request->input('texto', '')));
+        $texto = mb_strtolower(trim((string) $request->input('texto', '')));
+        $textoLimpio = trim(preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $texto));
 
-        if ($texto === '') {
+        if ($textoLimpio === '') {
             return response()->json(['ok' => false, 'sugerencias' => []]);
         }
 
-        // Busca palabras clave que coincidan con lo que escribió el usuario
+        // 1. Búsqueda directa (ideal mientras escribe letras sueltas, ej: "alq" -> "alquilar")
         $coincidencias = PalabraClave::with('respuesta')
-            ->where('palabra', 'like', "%{$texto}%")
+            ->where('palabra', 'like', "%{$textoLimpio}%")
             ->get();
+
+        // 2. Si escribió una frase (ej: "quiero alquilar", "cómo hago para alquilar"),
+        //    buscamos palabras clave de la BD que aparezcan dentro de su oración
+        if ($coincidencias->isEmpty()) {
+            $palabrasUsuario = array_filter(
+                explode(' ', $textoLimpio),
+                fn($p) => mb_strlen($p) >= 3
+            );
+
+            $todas = PalabraClave::with('respuesta')->get();
+
+            $coincidencias = $todas->filter(function ($item) use ($textoLimpio, $palabrasUsuario) {
+                $claveBd = mb_strtolower(trim($item->palabra));
+                $claveBdLimpia = trim(preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $claveBd));
+
+                if ($claveBdLimpia === '') {
+                    return false;
+                }
+
+                // Caso A: La palabra/frase clave de la BD está contenida en lo que escribió el usuario
+                if (str_contains($textoLimpio, $claveBdLimpia)) {
+                    return true;
+                }
+
+                // Caso B: Alguna palabra escrita por el usuario coincide con una palabra clave de la BD
+                foreach ($palabrasUsuario as $palabra) {
+                    if ($claveBdLimpia === $palabra || str_contains($claveBdLimpia, $palabra)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            })->values();
+        }
 
         if ($coincidencias->isEmpty()) {
             return response()->json([
@@ -54,19 +89,26 @@ class ChatbotController extends Controller
             ]);
         }
 
-        // Si hay una coincidencia exacta o única, devuelve directo la respuesta
-        if ($coincidencias->count() === 1) {
-            $resp = $coincidencias->first()->respuesta;
+        // Agrupamos por respuesta_id para no repetir la misma respuesta si coincidieron 2 sinónimos
+        $respuestasUnicas = $coincidencias
+            ->filter(fn($item) => $item->respuesta !== null)
+            ->unique('respuesta_id')
+            ->values();
+
+        // Si todas las coincidencias apuntan a una única respuesta, la devolvemos directo
+        if ($respuestasUnicas->count() === 1) {
+            $resp = $respuestasUnicas->first()->respuesta;
             return response()->json([
                 'ok' => true,
                 'tipo' => 'respuesta_unica',
+                'palabra' => $respuestasUnicas->first()->palabra,
                 'titulo' => $resp->titulo,
                 'contenido' => $resp->contenido
             ]);
         }
 
-        // Si hay varias opciones posibles, devuelve la lista para mostrar botones en BotUI
-        $sugerencias = $coincidencias->map(function ($item) {
+        // Si hay varias respuestas distintas posibles, devolvemos botones para que elija
+        $sugerencias = $respuestasUnicas->map(function ($item) {
             return [
                 'palabra' => $item->palabra,
                 'clave' => $item->respuesta->clave,
@@ -103,7 +145,7 @@ class ChatbotController extends Controller
         ]);
     }
 
-    //Guardar la visita coordinada en la tabla 'visitas'
+    // Guardar la visita coordinada en la tabla 'visitas'
     public function agendarVisita(Request $request)
     {
         $datos = $request->validate([
@@ -121,7 +163,7 @@ class ChatbotController extends Controller
         ]);
     }
 
-    //Calcular tasación aproximada cuando se completa el formulario de Tasaciones
+    // Calcular tasación aproximada cuando se completa el formulario de Tasaciones
     public function calcularTasacion(Request $request)
     {
         $opRaw = mb_strtolower(trim((string) $request->input('operacion', 'venta')));
@@ -165,7 +207,7 @@ class ChatbotController extends Controller
         ]);
     }
 
-    //Traer los mensajes de una conversación (del cliente logueado o del cliente elegido por el admin)
+    // Traer los mensajes de una conversación (del cliente logueado o del cliente elegido por el admin)
     public function obtenerMensajesAgente($clienteId = null)
     {
         $user = Auth::user();
@@ -181,7 +223,7 @@ class ChatbotController extends Controller
         ]);
     }
 
-    //Guardar un mensaje nuevo enviado por el cliente o por el agente
+    // Guardar un mensaje nuevo enviado por el cliente o por el agente
     public function enviarMensajeAgente(Request $request)
     {
         $request->validate([
@@ -212,7 +254,7 @@ class ChatbotController extends Controller
         ]);
     }
 
-    //Listar los clientes que iniciaron una conversación (solo para el admin)
+    // Listar los clientes que iniciaron una conversación (solo para el admin)
     public function listarClientesChat()
     {
         $clientes = User::whereHas('mensajesChat')

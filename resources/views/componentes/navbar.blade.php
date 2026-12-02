@@ -50,8 +50,15 @@
             @endauth
 
             <button type="button" class="btn-bot-navbar" onclick="toggleChatbot()" aria-label="Abrir asistente virtual">
-                <span class="btn-bot-navbar-circulo">
+                <span class="btn-bot-navbar-circulo position-relative">
                     <img src="{{ asset('img/lonco-boti.svg') }}" alt="Asistente virtual" width="36" height="36">
+
+                    @if(auth()->check() && auth()->user()->rol === 'admin')
+                        <span id="badgeChatAdmin"
+                              style="display: none; position: absolute; top: -4px; right: -4px; background: #dc3545; color: #fff; font-size: 11px; font-weight: 700; min-width: 20px; height: 20px; border-radius: 50%; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.35); z-index: 10;">
+                            0
+                        </span>
+                    @endif
                 </span>
                 <span class="btn-bot-navbar-texto">Asistente virtual</span>
             </button>
